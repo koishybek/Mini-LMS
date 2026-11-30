@@ -1,0 +1,37 @@
+name: Mirror main from astr0kaiqqw/Mini-LMS
+
+# Vercel deploys this fork's main. Every 10 minutes the newest commits of the team
+# repository's main are pushed here, so Vercel always builds the latest team commit.
+# The push goes through a deploy key limited to this fork and only fast-forwards:
+# if the team rewrites main history, the job fails instead of overwriting anything.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: mirror
+
+jobs:
+  mirror:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fast-forward main to the team main
+        env:
+          KEY: ${{ secrets.SYNC_DEPLOY_KEY }}
+          FORK: ${{ github.repository }}
+        run: |
+          install -m 600 /dev/null ~/sync_key
+          printf '%s\n' "$KEY" > ~/sync_key
+          export GIT_SSH_COMMAND="ssh -i ~/sync_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git init -q mirror && cd mirror
+          git fetch -q https://github.com/astr0kaiqqw/Mini-LMS.git main
+          team=$(git rev-parse FETCH_HEAD)
+          fork=$(git ls-remote "git@github.com:$FORK.git" refs/heads/main | cut -f1)
+          if [ "$team" = "$fork" ]; then echo "Up to date: $team"; exit 0; fi
+          if ! git push "git@github.com:$FORK.git" FETCH_HEAD:refs/heads/main; then
+            echo "::error::Team main history was rewritten. Sync fork main manually on GitHub (Sync fork -> Discard commits)."
+            exit 1
+          fi
+          echo "main: $fork -> $team"
